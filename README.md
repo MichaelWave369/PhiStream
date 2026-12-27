@@ -86,6 +86,15 @@ default. Same portable local checkpoints and recorded construct events;
 no CUDA, model downloads, or automatic fallback. See
 [R004 guide](docs/PHI_BOUNCE_FORGE_R004.md).
 
+## ΦBounceForge369 R005: WaveLab-only CUDA qualification candidate
+
+Offline plan plus separately approved, operator-local RTX 5070 probe
+and bounded CPU/CUDA-to-NumPy parity fixture. Explicit selection, fresh
+VRAM checks, process allocator policy and observed peaks; no full GPU
+training, automatic reservation, fallback or deployment. No hardware
+result until a real local diagnostic is run. See
+[R005 guide](docs/PHI_BOUNCE_FORGE_R005.md).
+
 ## Why this exists
 
 Streaming large neural networks layer by layer can make model weights exceed available GPU memory, but it pays a disk/host-to-device transfer penalty at *every* decode step. We want a system that decides when streaming is appropriate, verifies actual outputs, and accounts honestly for time, disk bandwidth and memory. “Better” requires measured comparisons, not marketing.

@@ -48,3 +48,5 @@ Wayne Rider proving-ground request: bounded independent local verification; reco
 R003 adds the portable snapshot panel and explicit integration/physical acceptance gates: see [R003 guide](../PHI_BOUNCE_FORGE_R003.md). This is not a live Vessie connection.
 
 R004 provides an explicitly approved PyTorch CPU training lane and mandatory bounded NumPy parity gate: see [R004 guide](../PHI_BOUNCE_FORGE_R004.md). No GPU launch or changes to the installed Infinite Home.
+
+R005 adds a separate WaveLab-only CUDA qualification CLI. Read [R005 gate and limitations](../PHI_BOUNCE_FORGE_R005.md). Do not execute probe/fixture until the human explicitly approves a quiescent GPU window; do not integrate with the active Home runtime or alter its authorization.
