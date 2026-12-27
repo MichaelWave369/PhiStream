@@ -32,7 +32,10 @@ Mapping to existing loading construct (future):
 - Crystallization: checkpoint hash.
 - Emergence: candidate registered only after separately approved verification (R001 emits candidate status, not approval).
 
-## Next milestone R002 (approval needed before integration)
+## R002 candidate replay adapter (no desktop integration)
+See [R002 guide](../PHI_BOUNCE_FORGE_R002.md). Its read-only snapshot adapter accepts only recorded runs, and always leaves live status unknown.
+
+## Next integration gates (approval needed before integration)
 1. Read-only inspect Relay's exact current loading construct; identify event consumer and host ownership.
 2. Implement read-only replay import adapter with strict schema and no unrelated changes. Use sample JSONL and negative fixtures.
 3. Integrate actual live tail with process-supervised bounded worker only after review.
