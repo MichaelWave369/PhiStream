@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import math
+import importlib.util
 import zipfile
 from pathlib import Path
 import platform
@@ -64,8 +65,22 @@ def write_json(path, value):
     tmp.write_text(json.dumps(value,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     os.replace(tmp,path)
 
-def train(root, steps, seed, dataset_seed, hidden, depth, batch, lr, every):
+def train(root, steps, seed, dataset_seed, hidden, depth, batch, lr, every, *, backend="numpy"):
     config=config_for(steps,seed,dataset_seed,hidden,depth,batch,lr,every)
+    if backend not in ("numpy","torch-cpu"):
+        raise ValueError("unsupported training backend")
+    model_cls, optimizer_cls = Model, Adam
+    sources = ["data.py","model.py","__main__.py"]
+    backend_evidence = {"name":"numpy","device":"CPU","dtype":"float64"}
+    if backend == "torch-cpu":
+        # Import only after the operator-approved CLI invocation. The gate
+        # must pass before creating any run directory. Never fallback.
+        from .torch_cpu import TorchModel, TorchAdam, parity_gate
+        gate = parity_gate()
+        model_cls, optimizer_cls = TorchModel, TorchAdam
+        sources.append("torch_cpu.py")
+        backend_evidence = {"name":"torch-cpu","device":"CPU","dtype":"float64",
+                            "parity":gate}
     root.mkdir(parents=True,exist_ok=False)
     ds=dataset(dataset_seed)
     write_json(root/"dataset.json",ds)
@@ -79,7 +94,8 @@ def train(root, steps, seed, dataset_seed, hidden, depth, batch, lr, every):
              "status":"INCOMPLETE","authority":"RESEARCH_ONLY_NOT_A_RELEASE",
              "dataset_sha256":sha(root/"dataset.json"),"dataset_logical_sha256":digest(ds),
              "dataset_provenance":ds["source"],"config_sha256":sha(root/"config.json"),
-             "source_sha256":{n:sha(Path(__file__).with_name(n)) for n in ("data.py","model.py","__main__.py")},
+             "source_sha256":{n:sha(Path(__file__).with_name(n)) for n in sources},
+             "backend":backend_evidence,
              "environment":{"python":platform.python_version(),"numpy":np.__version__,
                             "platform":platform.platform(),"device":"CPU"},
              "arms":{}}
@@ -92,10 +108,12 @@ def train(root, steps, seed, dataset_seed, hidden, depth, batch, lr, every):
             events.flush()
         start=time.monotonic()
         for arm in ("baseline","anc"):
-            m=Model(seed,hidden,16,depth,anc=arm=="anc")
-            opt=Adam(m.p,lr)
+            m=model_cls(seed,hidden,16,depth,anc=arm=="anc")
+            opt=optimizer_cls(m.p,lr)
+            def export():
+                return m.export_weights() if backend=="torch-cpu" else m.p
             initial=root/f"{arm}_initial.npz"
-            np.savez(initial,**m.p)
+            np.savez(initial,**export())
             emit(arm,"genesis",step=0,parameters=m.parameters,weight_sha256=sha(initial))
             emit(arm,"ingestion",train_rows=len(x),holdout_rows=len(vx),dataset_sha256=receipt["dataset_sha256"])
             t0=time.monotonic()
@@ -116,7 +134,7 @@ def train(root, steps, seed, dataset_seed, hidden, depth, batch, lr, every):
                     emit(arm,"adaptation",step=i,batch_loss=loss,gradient_norm=norm)
                     last=measure(i,norm)
             final=root/f"{arm}_weights.npz"
-            np.savez(final,**m.p)
+            np.savez(final,**export())
             elapsed=time.monotonic()-t0
             receipt["arms"][arm]={"parameters":m.parameters,"initial":first,"final":last,
                 "initial_file":initial.name,"initial_sha256":sha(initial),"weights_file":final.name,
@@ -191,7 +209,10 @@ def main():
         for name,default in [("steps",1000),("seed",369),("dataset-seed",369),("hidden",48),("depth",2),("batch",64),("every",100)]:
             parser.add_argument("--"+name,type=int,default=default)
         parser.add_argument("--lr",type=float,default=.003)
+        parser.add_argument("--backend",choices=("numpy","torch-cpu"),default="numpy")
     t.add_argument("--approve",action="store_true",help="explicit bounded local training approval")
+    parity=sub.add_parser("torch-parity",help="bounded CPU FP64 synthetic parity gate")
+    parity.add_argument("--approve",action="store_true",help="approve eight synthetic CPU optimizer updates")
     v=sub.add_parser("verify")
     v.add_argument("run",type=Path)
     q=sub.add_parser("predict")
@@ -208,13 +229,30 @@ def main():
         except ValueError as exc:
             p.error(str(exc))
         if a.cmd=="preflight":
-            print(json.dumps(preflight(config),indent=2))
+            report=preflight(config)
+            report["backend"]=a.backend
+            report["backend_import_discoverable"]=(a.backend=="numpy" or importlib.util.find_spec("torch") is not None)
+            if not report["backend_import_discoverable"]:
+                report["status"]="BACKEND_NOT_DISCOVERABLE"
+            print(json.dumps(report,indent=2))
             return
         if not a.approve:
             p.error("training requires --approve")
         run=a.output/("run-"+uuid.uuid4().hex[:12])
-        r=train(run,*args)
+        try:
+            r=train(run,*args,backend=a.backend)
+        except (ImportError, ArithmeticError, RuntimeError) as exc:
+            p.exit(2, f"Training backend rejected ({type(exc).__name__}). No fallback.\n")
         print(json.dumps({"path":str(run),"receipt":r},indent=2))
+    elif a.cmd=="torch-parity":
+        if not a.approve:
+            p.error("parity requires --approve")
+        try:
+            from .torch_cpu import parity_gate
+            report=parity_gate()
+        except (ImportError, ArithmeticError, RuntimeError) as exc:
+            p.exit(2, f"Torch parity rejected ({type(exc).__name__}). No fallback.\n")
+        print(json.dumps(report,indent=2,allow_nan=False))
     elif a.cmd=="verify":
         r=read_json(a.run/"receipt.json")
         for arm in ("baseline","anc"):
