@@ -1,6 +1,6 @@
-"""CPU FP64 BounceForge backend with native autograd and Adam.
+"""Public CPU FP64 BounceForge backend and private device-specific fixture.
 
-Imported only by an explicitly selected Torch lane. No CUDA probe,
+Imported only by an explicitly selected Torch lane. No CUDA probe in this module,
 download, model deserialization, device fallback, or runtime scheduling.
 """
 from __future__ import annotations
@@ -13,12 +13,13 @@ from .data import FEATURES, arrays, dataset, features
 from .model import Adam, Model
 
 
-class TorchModel:
-    def __init__(self, seed=369, hidden=48, embedding=16, depth=2, anc=False):
+class _TorchFixtureModel:
+    def __init__(self, seed=369, hidden=48, embedding=16, depth=2, anc=False, *, device):
         self.hidden, self.embedding, self.depth, self.anc = hidden, embedding, depth, anc
+        self.device = torch.device(device)
         # Same initial arrays as R001, never pre-trained weights.
         initial = Model(seed, hidden, embedding, depth, anc=anc).p
-        self.p = {k: torch.nn.Parameter(torch.tensor(v, dtype=torch.float64, device="cpu"))
+        self.p = {k: torch.nn.Parameter(torch.tensor(v, dtype=torch.float64, device=self.device))
                   for k, v in initial.items()}
 
     @property
@@ -27,14 +28,14 @@ class TorchModel:
 
     def export_weights(self):
         # Portable, non-pickle checkpoint representation; copies own arrays.
-        return {k: v.detach().numpy().copy() for k, v in self.p.items()}
+        return {k: v.detach().cpu().numpy().copy() for k, v in self.p.items()}
 
     def forward(self, x):
         p = self.p
-        ids = torch.as_tensor(x, dtype=torch.long, device="cpu")
-        f = (torch.as_tensor(features(x), dtype=torch.float64, device="cpu") if self.anc
-             else torch.zeros((*ids.shape, len(FEATURES)), dtype=torch.float64, device="cpu"))
-        h = torch.zeros((len(ids), self.hidden), dtype=torch.float64, device="cpu")
+        ids = torch.as_tensor(x, dtype=torch.long, device=self.device)
+        f = (torch.as_tensor(features(x), dtype=torch.float64, device=self.device) if self.anc
+             else torch.zeros((*ids.shape, len(FEATURES)), dtype=torch.float64, device=self.device))
+        h = torch.zeros((len(ids), self.hidden), dtype=torch.float64, device=self.device)
         for t in range(ids.shape[1]):
             z = torch.cat((p["E"][ids[:, t]], f[:, t]), dim=-1)
             for _ in range(self.depth):
@@ -42,7 +43,7 @@ class TorchModel:
         return h @ p["V"] + p["c"]
 
     def loss(self, x, y, grad=False):
-        target = torch.as_tensor(y, dtype=torch.long, device="cpu")
+        target = torch.as_tensor(y, dtype=torch.long, device=self.device)
         with torch.set_grad_enabled(grad):
             logits = self.forward(x)
             loss = F.cross_entropy(logits, target, reduction="mean")
@@ -54,6 +55,12 @@ class TorchModel:
                 return value, acc
             grads = torch.autograd.grad(loss, tuple(self.p.values()))
             return value, acc, dict(zip(self.p, (g.detach() for g in grads)))
+
+
+class TorchModel(_TorchFixtureModel):
+    """R004 public backend remains CPU-only."""
+    def __init__(self, seed=369, hidden=48, embedding=16, depth=2, anc=False):
+        super().__init__(seed, hidden, embedding, depth, anc, device="cpu")
 
 
 class TorchAdam:
@@ -86,8 +93,8 @@ RTOL = 1e-9
 ATOL = 1e-11
 
 
-def parity_gate():
-    """Bounded CPU gate; compare genuine forward/autograd/Adam operations.
+def _compare_fixture(model_factory, rtol, atol):
+    """Bounded common fixture; compare native operations to CPU NumPy.
 
     Own independent NumPy analytical reference and PyTorch autograd; same
     declared architecture/initialization/batch inputs. No quality claim.
@@ -104,26 +111,26 @@ def parity_gate():
         if a.shape != b.shape or not np.isfinite(a).all() or not np.isfinite(b).all():
             raise ArithmeticError("torch parity shape/finite failure: " + label)
         maxima[label] = max(maxima[label], float(np.max(np.abs(a-b))))
-        if not np.allclose(a, b, rtol=RTOL, atol=ATOL):
+        if not np.allclose(a, b, rtol=rtol, atol=atol):
             raise ArithmeticError("torch parity numerical failure: " + label)
 
     for anc in (False, True):
         ref = Model(369, 12, 16, 2, anc=anc)
-        native = TorchModel(369, 12, 16, 2, anc=anc)
+        native = model_factory(369, 12, 16, 2, anc=anc)
         a, b = Adam(ref.p, .003), TorchAdam(native.p, .003)
         for k, v in native.export_weights().items():
             if not np.array_equal(v, ref.p[k]):
                 raise ArithmeticError("torch parity initialization mismatch")
         for i, idx in enumerate(batches):
             bx, by = x[idx], y[idx]
-            compare("logits", ref.forward(bx)[0], native.forward(bx).detach().numpy())
+            compare("logits", ref.forward(bx)[0], native.forward(bx).detach().cpu().numpy())
             rl, ra, rg = ref.loss(bx, by, grad=True)
             tl, ta, tg = native.loss(bx, by, grad=True)
             compare("loss", rl, tl)
             if ra != ta:
                 raise ArithmeticError("torch parity accuracy mismatch")
             for k in rg:
-                compare("gradient", rg[k], tg[k].numpy())
+                compare("gradient", rg[k], tg[k].cpu().numpy())
             # Deliberately amplify the first gradients solely in the parity
             # fixture to exercise clipping, not in the actual training run.
             if i == 0:
@@ -142,6 +149,12 @@ def parity_gate():
         compare("loss", rl, tl)
         if ra != ta:
             raise ArithmeticError("torch parity final accuracy mismatch")
+    return maxima, clipped_stress
+
+
+def parity_gate():
+    """R004 CPU-only fixture; no explicit CUDA queries."""
+    maxima, clipped_stress = _compare_fixture(TorchModel, RTOL, ATOL)
     return {"schema": "bounceforge.torch.cpu.parity.v1", "status": "PASS_SYNTHETIC_CPU_PARITY",
             "backend": "torch-cpu", "torch_version": str(torch.__version__),
             "device": "CPU", "dtype": "float64", "arms": 2, "updates_per_arm": 4,
