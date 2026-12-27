@@ -46,3 +46,5 @@ See [R002 guide](../PHI_BOUNCE_FORGE_R002.md). Its read-only snapshot adapter ac
 Wayne Rider proving-ground request: bounded independent local verification; recompute source hashes, gradient check, dataset separation, matched arms, checkpoint tamper rejection, receipt replay, and visual file import. Then report failures and local readiness. Michael retains release authority. No production or scientific validation claimed.
 
 R003 adds the portable snapshot panel and explicit integration/physical acceptance gates: see [R003 guide](../PHI_BOUNCE_FORGE_R003.md). This is not a live Vessie connection.
+
+R004 provides an explicitly approved PyTorch CPU training lane and mandatory bounded NumPy parity gate: see [R004 guide](../PHI_BOUNCE_FORGE_R004.md). No GPU launch or changes to the installed Infinite Home.

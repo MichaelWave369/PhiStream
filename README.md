@@ -78,6 +78,14 @@ A local read-only renderer for R002 snapshots, with baseline/ANC recorded
 metrics and incomplete/unknown state. No model loading, live worker or
 desktop changes. See [R003 guide and Relay handoff](docs/PHI_BOUNCE_FORGE_R003.md).
 
+## ΦBounceForge369 R004: native PyTorch CPU training
+
+Opt-in CPU FP64 autograd and Adam for the original recurrent training
+lane with mandatory bounded NumPy parity before the run. NumPy remains
+default. Same portable local checkpoints and recorded construct events;
+no CUDA, model downloads, or automatic fallback. See
+[R004 guide](docs/PHI_BOUNCE_FORGE_R004.md).
+
 ## Why this exists
 
 Streaming large neural networks layer by layer can make model weights exceed available GPU memory, but it pays a disk/host-to-device transfer penalty at *every* decode step. We want a system that decides when streaming is appropriate, verifies actual outputs, and accounts honestly for time, disk bandwidth and memory. “Better” requires measured comparisons, not marketing.

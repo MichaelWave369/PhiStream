@@ -27,6 +27,12 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: BounceForge R003 offline renderer contract (mock DOM)
         run: node docs/bounceforge/test_construct.cjs
+      - name: BounceForge R004 mandatory native CPU parity gate
+        env:
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: python -m phistream_bounceforge torch-parity --approve
       - name: CLAVIS R0.4 shadow CLI (offline, no model execution)
         run: python -m phistream.clavis_shadow --help
       - name: CLAVIS R0.5 adaptive shadow CLI (calibration-only, no model)
