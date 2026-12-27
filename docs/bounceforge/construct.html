@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ΦBounceForge · Training construct</title>
+<style>
+:root{color-scheme:dark;--bg:#0b111a;--panel:#142130;--line:#304353;--ink:#e5edf5;--muted:#9bb0c0;--teal:#55e2bb;--amber:#ecc47e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#233b50,transparent 60%),var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:30px 22px 48px}h1{margin:0;letter-spacing:-.045em;font-size:clamp(28px,5vw,45px)}h2{font-size:20px;margin:0}p{color:var(--muted);margin:5px 0}header{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.tag{color:var(--teal);border:1px solid #3e6a68;padding:6px 12px;border-radius:20px;font-size:13px}.box{background:linear-gradient(150deg,#192c3d,#111c28);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:14px}label{display:block;margin-bottom:7px;color:var(--muted)}input,button{font:inherit;color:var(--ink);max-width:100%}input[type=file]{font-size:14px}button{background:#203244;border:1px solid #3f5869;border-radius:8px;padding:8px 15px;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--teal)}.toolbar{display:flex;justify-content:space-between;gap:14px;align-items:end;flex-wrap:wrap}.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}.arm{--accent:var(--teal);min-width:0}.baseline{--accent:var(--amber)}.top{display:flex;align-items:center;gap:20px;margin-bottom:16px}.ring{width:110px;height:110px;flex:0 0 110px;border-radius:50%;background:conic-gradient(var(--accent) 0deg,#314757 0deg);display:grid;place-items:center}.ring>div{background:#132231;border-radius:50%;width:94px;height:94px;display:grid;align-content:center;justify-items:center}.ring b{font-size:21px;font-variant-numeric:tabular-nums}.ring small{font-size:11px;color:var(--muted)}.phase{color:var(--accent);font-size:15px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{border:1px solid var(--line);background:#0e1a27;border-radius:9px;padding:10px}.metric b{display:block;font-size:23px;font-variant-numeric:tabular-nums}.metric small{color:var(--muted)}.stage-list{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;padding:0;list-style:none;margin:16px 0 0}.stage-list li{border:1px solid var(--line);border-radius:7px;padding:5px 8px;color:var(--muted);font-size:12px}.stage-list li[data-observed=true]{color:var(--ink);border-color:var(--accent)}.stage-list li[data-current=true]{background:#223e4b;font-weight:700}.status{font-weight:650;color:var(--ink)}.error{color:#ffb9af}.subtle{font-size:13px}.hidden,[hidden]{display:none!important}footer{font-size:12px;color:var(--muted);padding-top:5px}@media(max-width:750px){main{padding:20px 12px}.cards{grid-template-columns:1fr}.top{gap:12px}.box{padding:15px}.ring{width:96px;height:96px;flex-basis:96px}.ring>div{width:82px;height:82px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>ΦBounceForge</h1><p>Training construct · R003 recorded snapshot</p></div><span class="tag">Read-only · live state unknown</span></header>
+<section class="box">
+<div class="toolbar"><div><label for="upload">Open an R002 snapshot JSON file</label><input id="upload" type="file" accept=".json,application/json"></div><button id="clear">Clear recording</button></div>
+<p id="state" class="status" aria-live="polite">No recording selected</p><p id="detail" class="subtle"></p>
+<p id="error" class="error" role="alert"></p>
+<p class="subtle">This view displays submitted recording metadata. It does not verify the underlying log or weights, observe a running process, or authorize training.</p>
+</section>
+<div id="arms" class="cards" hidden>
+<section id="baseline" class="box arm baseline"><div class="top"><div class="ring"><div><b class="pct">—</b><small>step progress</small></div></div><div><h2>Token-only baseline</h2><p class="phase"></p><p class="steps"></p></div></div><div class="metrics"><div class="metric"><small>Train loss</small><b class="tl">—</b></div><div class="metric"><small>Held-out loss</small><b class="vl">—</b></div><div class="metric"><small>Train accuracy</small><b class="ta">—</b></div><div class="metric"><small>Held-out accuracy</small><b class="va">—</b></div></div><p class="metric-step subtle"></p><ol class="stage-list"></ol></section>
+<section id="anc" class="box arm"><div class="top"><div class="ring"><div><b class="pct">—</b><small>step progress</small></div></div><div><h2>ANC feature arm</h2><p class="phase"></p><p class="steps"></p></div></div><div class="metrics"><div class="metric"><small>Train loss</small><b class="tl">—</b></div><div class="metric"><small>Held-out loss</small><b class="vl">—</b></div><div class="metric"><small>Train accuracy</small><b class="ta">—</b></div><div class="metric"><small>Held-out accuracy</small><b class="va">—</b></div></div><p class="metric-step subtle"></p><ol class="stage-list"></ol></section>
+</div>
+<footer>Formation, reflection and coherence are not separately instrumented in R001. Progress means recorded optimizer steps, not elapsed time or model readiness. Emergence is a research candidate event, never approval.</footer>
+</main>
+<script src="construct.js"></script>
+<script src="construct-ui.js"></script>
+</body></html>
