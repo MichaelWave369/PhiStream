@@ -50,3 +50,5 @@ R003 adds the portable snapshot panel and explicit integration/physical acceptan
 R004 provides an explicitly approved PyTorch CPU training lane and mandatory bounded NumPy parity gate: see [R004 guide](../PHI_BOUNCE_FORGE_R004.md). No GPU launch or changes to the installed Infinite Home.
 
 R005 adds a separate WaveLab-only CUDA qualification CLI. Read [R005 gate and limitations](../PHI_BOUNCE_FORGE_R005.md). Do not execute probe/fixture until the human explicitly approves a quiescent GPU window; do not integrate with the active Home runtime or alter its authorization.
+
+R006 rehearses the isolated supervisor lifecycle on CPU only and structurally reviews an R005 receipt. GPU launch stays blocked even after structural review. See [R006 guide](../PHI_BOUNCE_FORGE_R006.md). Do not interrupt Relay or modify installed Home/provider authorization.
