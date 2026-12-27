@@ -65,6 +65,13 @@ or changes to the existing QLoRA or tiny Transformer lanes. Start with
 `phi-bounce-forge preflight` or `python -m phistream_bounceforge preflight`.
 See [BounceForge guide and measured results](docs/PHI_BOUNCE_FORGE_R001.md).
 
+## ΦBounceForge369 R002: recorded training construct bridge
+
+Read-only, standard-library adapter projects a selected R001 recording
+into a bounded, hash-bound or incomplete training snapshot for the future
+loading construct. No training or model loading, no live status, and
+no authority grants. See [R002 guide](docs/PHI_BOUNCE_FORGE_R002.md).
+ 
 ## Why this exists
 
 Streaming large neural networks layer by layer can make model weights exceed available GPU memory, but it pays a disk/host-to-device transfer penalty at *every* decode step. We want a system that decides when streaming is appropriate, verifies actual outputs, and accounts honestly for time, disk bandwidth and memory. “Better” requires measured comparisons, not marketing.
