@@ -15,6 +15,7 @@ authors = [{name = "MichaelWave369"}]
 phistream = "phistream.cli:main"
 phi-model-forge = "phistream.model_forge:main"
 phi-bounce-forge = "phistream_bounceforge.__main__:main"
+phi-bounce-events = "phistream_bounceforge.event_bridge:main"
 phi-forge-preflight = "phistream.forge_preflight:main"
 phi-forge-review-pack = "phistream.forge_review_pack:main"
 phi-forge-curate = "phistream.forge_curate:main"
