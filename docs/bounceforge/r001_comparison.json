@@ -1,0 +1,74 @@
+{
+  "schema": "bounceforge.comparison.v1",
+  "status": "EXPLORATORY_THREE_SEEDS_SAME_SPLIT",
+  "runs": [
+    {
+      "seed": 369,
+      "run_id": "run-951238ba7f82",
+      "baseline": {
+        "step": 1000,
+        "train_loss": 0.05370950181217427,
+        "train_accuracy": 1.0,
+        "holdout_loss": 3.566261264723945,
+        "holdout_accuracy": 0.28125,
+        "gradient_norm": 0.24775162616608049
+      },
+      "anc": {
+        "step": 1000,
+        "train_loss": 0.05560253268126262,
+        "train_accuracy": 1.0,
+        "holdout_loss": 3.656243804576685,
+        "holdout_accuracy": 0.3125,
+        "gradient_norm": 0.33683555613254745
+      }
+    },
+    {
+      "seed": 370,
+      "run_id": "run-86da39eb8c84",
+      "baseline": {
+        "step": 1000,
+        "train_loss": 0.08337186281205097,
+        "train_accuracy": 1.0,
+        "holdout_loss": 3.262245832679872,
+        "holdout_accuracy": 0.390625,
+        "gradient_norm": 0.3113165997591915
+      },
+      "anc": {
+        "step": 1000,
+        "train_loss": 0.1235977935005124,
+        "train_accuracy": 0.9961538461538462,
+        "holdout_loss": 3.40507761861818,
+        "holdout_accuracy": 0.359375,
+        "gradient_norm": 0.3681909058899626
+      }
+    },
+    {
+      "seed": 371,
+      "run_id": "run-199d0d8c11cc",
+      "baseline": {
+        "step": 1000,
+        "train_loss": 0.11584636992404876,
+        "train_accuracy": 0.9961538461538462,
+        "holdout_loss": 3.4899683114119266,
+        "holdout_accuracy": 0.3125,
+        "gradient_norm": 0.5194852458943034
+      },
+      "anc": {
+        "step": 1000,
+        "train_loss": 0.07151656824594932,
+        "train_accuracy": 1.0,
+        "holdout_loss": 3.426406198645616,
+        "holdout_accuracy": 0.375,
+        "gradient_norm": 0.31854874481814943
+      }
+    }
+  ],
+  "mean_holdout_accuracy": {
+    "baseline": 0.328125,
+    "anc": 0.3489583333333333
+  },
+  "mean_holdout_loss": {
+    "baseline": 3.4394918029385813,
+    "anc": 3.4959092072801603
+  }
+}
