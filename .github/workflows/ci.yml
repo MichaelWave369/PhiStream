@@ -35,6 +35,8 @@ jobs:
         run: python -m phistream_bounceforge torch-parity --approve
       - name: BounceForge R005 offline CUDA policy plan (no probe)
         run: python -S -m phistream_bounceforge.cuda_qualify plan
+      - name: BounceForge R006 offline supervisor plan (GPU blocked)
+        run: python -S -m phistream_bounceforge.supervisor plan
       - name: CLAVIS R0.4 shadow CLI (offline, no model execution)
         run: python -m phistream.clavis_shadow --help
       - name: CLAVIS R0.5 adaptive shadow CLI (calibration-only, no model)

@@ -95,6 +95,13 @@ training, automatic reservation, fallback or deployment. No hardware
 result until a real local diagnostic is run. See
 [R005 guide](docs/PHI_BOUNCE_FORGE_R005.md).
 
+## ΦBounceForge369 R006: supervised CPU rehearsal, GPU blocked
+
+Fixed CPU-only child, explicit approval, timeout and independent replay
+before a local completion receipt. Also provides offline structural
+review of an R005 CUDA diagnostic receipt; no receipt alone authorizes
+GPU execution. See [R006 guide](docs/PHI_BOUNCE_FORGE_R006.md).
+
 ## Why this exists
 
 Streaming large neural networks layer by layer can make model weights exceed available GPU memory, but it pays a disk/host-to-device transfer penalty at *every* decode step. We want a system that decides when streaming is appropriate, verifies actual outputs, and accounts honestly for time, disk bandwidth and memory. “Better” requires measured comparisons, not marketing.
