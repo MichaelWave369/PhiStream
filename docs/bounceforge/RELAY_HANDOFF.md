@@ -44,3 +44,5 @@ See [R002 guide](../PHI_BOUNCE_FORGE_R002.md). Its read-only snapshot adapter ac
 6. Future original audio lane must use separately lawful, provenance-reviewed material; no ACE/Suno model weights or output datasets used in R001.
 
 Wayne Rider proving-ground request: bounded independent local verification; recompute source hashes, gradient check, dataset separation, matched arms, checkpoint tamper rejection, receipt replay, and visual file import. Then report failures and local readiness. Michael retains release authority. No production or scientific validation claimed.
+
+R003 adds the portable snapshot panel and explicit integration/physical acceptance gates: see [R003 guide](../PHI_BOUNCE_FORGE_R003.md). This is not a live Vessie connection.
