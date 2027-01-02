@@ -57,3 +57,18 @@ refusal before reads/state changes at zero/exact approved suffix,
 separately budgeted non-aliasing KV inspections, and exact greedy plus
 KV/logit parity throughout the suffix. Original failure remains part of
 the review record; new exact-head independent review and CI required.
+
+## Independent review repair 2
+
+Repair 1 at 3c6c930264a7b0a2da056d0eed46721633d1d923 was held by
+independent review: simultaneous ordinary step calls could both pass a
+one-token cap before increment; a deterministic Barrier(2) fake engine
+observed two dispatches and negative remaining budget. Repair 2 adds one
+nonblocking per-instance lock acquired BEFORE state/cap checks and kept
+across original step and commit. Snapshot and position/remaining reads
+use the same guard; concurrent API calls refuse BUSY without consuming
+or invalidating the lease. All guards release in finally; failed dispatched
+step remains invalidated. Event-synchronized thread regression tests
+cover step+step and snapshot+step without physical model/GPU execution.
+Fresh exact-head review and hosted CI required. Neither previous green CI
+nor previous fixture results override the recorded HOLD.
