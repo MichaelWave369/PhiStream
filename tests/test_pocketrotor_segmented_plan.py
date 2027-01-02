@@ -1,4 +1,5 @@
 import unittest
+from threading import Event,Thread
 from scripts.pocketrotor_chunked_prefill import workspace_estimate,field_plan,approved_chunked_fixture,FixtureContinuation
 
 
@@ -57,6 +58,65 @@ class SegmentedPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"invalidated"):f.step(2)
         self.assertEqual(e.calls,1)
         with self.assertRaises(ValueError):FixtureContinuation(e,3,32)
+    def test_concurrent_steps_busy_before_dispatch_and_exact_cap(self):
+        entered,release=Event(),Event()
+        class BlockingEngine:
+            position=3
+            def __init__(self):self.calls=[]
+            def step(self,token):
+                self.calls.append(token);entered.set()
+                if not release.wait(5):raise RuntimeError("test synchronization timeout")
+                self.position+=1;return token
+        engine=BlockingEngine();facade=FixtureContinuation(engine,3,1)
+        got=[];errors=[]
+        def work():
+            try:got.append(facade.step(1))
+            except BaseException as exc:errors.append(exc)
+        t=Thread(target=work);t.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            with self.assertRaisesRegex(RuntimeError,"BUSY"):facade.step(2)
+            with self.assertRaisesRegex(RuntimeError,"BUSY"):facade.kv_snapshot(max_copy_bytes=100)
+            with self.assertRaisesRegex(RuntimeError,"BUSY"):_=facade.position
+            with self.assertRaisesRegex(RuntimeError,"BUSY"):_=facade.remaining
+            self.assertEqual(engine.calls,[1])
+        finally:
+            release.set();t.join(5)
+        self.assertFalse(t.is_alive());self.assertEqual(errors,[]);self.assertEqual(got,[1])
+        self.assertEqual(facade.position,4);self.assertEqual(facade.remaining,0)
+        with self.assertRaisesRegex(ValueError,"continuation cap"):facade.step(2)
+        self.assertEqual(engine.calls,[1])
+    def test_concurrent_snapshot_and_step_busy_no_partial_state(self):
+        entered,release=Event(),Event()
+        class FakeTensor:
+            def numel(self):return 1
+            def element_size(self):return 4
+            def clone(self):
+                entered.set()
+                if not release.wait(5):raise RuntimeError("test synchronization timeout")
+                return object()
+        class FakeEngine:
+            position=1
+            def __init__(self):self.keys=[[FakeTensor()]];self.values=[[FakeTensor()]];self.calls=[]
+            def step(self,token):self.calls.append(token);self.position+=1;return token
+        engine=FakeEngine();facade=FixtureContinuation(engine,1,1)
+        got=[];errors=[]
+        def work():
+            try:got.append(facade.kv_snapshot(max_copy_bytes=8))
+            except BaseException as exc:errors.append(exc)
+        t=Thread(target=work);t.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            with self.assertRaisesRegex(RuntimeError,"BUSY"):facade.step(9)
+            with self.assertRaisesRegex(RuntimeError,"BUSY"):facade.kv_snapshot(max_copy_bytes=8)
+            self.assertEqual(engine.calls,[])
+        finally:
+            release.set();t.join(5)
+        self.assertFalse(t.is_alive());self.assertEqual(errors,[]);self.assertEqual(len(got),1)
+        self.assertEqual(facade.position,1);self.assertEqual(facade.remaining,1)
+        self.assertEqual(facade.step(4),4)
+        self.assertEqual(engine.calls,[4])
+        self.assertEqual(facade.remaining,0)
     def test_refuse_before_any_runtime_import(self):
         with self.assertRaises(PermissionError):
             approved_chunked_fixture(None,[1],chunk_size=1,workspace_budget_bytes=1)
