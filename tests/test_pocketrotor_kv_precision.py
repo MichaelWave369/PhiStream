@@ -58,6 +58,15 @@ def attention_logits(keys,values,query):
 
 
 class KVPrecisionTests(unittest.TestCase):
+    def test_malformed_contract_refused_before_serialization(self):
+        c=contract();expected=plan_sha256(c)
+        bogus=dict(c);bogus["x"*100000]=bogus.pop("schema")
+        bad=[bogus,{str(i):i for i in range(1000)},dict(c,layers=1<<50000),dict(c,workspace_budget_bytes=1<<50000),
+             dict(c,logit_atol=1<<50000),dict(c,greedy_parity_required=1),
+             dict(c,checkpoint_sha256_declared="a"*100000),dict(c,profile="x"*100000)]
+        with patch("scripts.pocketrotor_kv_precision._json",side_effect=AssertionError("must not serialize")):
+            for malformed in bad:
+                with self.assertRaises(ValueError):begin(malformed,expected)
     def test_growth_recent_policy_source_chain_and_exact_retention(self):
         c=contract()
         s=begin(c,plan_sha256(c));history=[s]
