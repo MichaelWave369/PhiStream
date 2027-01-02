@@ -70,9 +70,11 @@ def _record_workspace(c):
 
 def freeze_contract(*, checkpoint_sha256, profile, layers, kv_heads, head_dim,
                     max_context, recent_tokens, retained_budget_bytes, workspace_budget_bytes):
+    _require(type(checkpoint_sha256) is str and len(checkpoint_sha256)==64,
+             "Bounded checkpoint digest declaration required")
     _sha(checkpoint_sha256)
     _require(checkpoint_sha256!=EXPECTED_CHECKPOINT_SHA256,"Original synthetic fixture only")
-    _require(profile in PROFILES,"Unsupported optional KV precision")
+    _require(type(profile) is str and profile in PROFILES,"Unsupported optional KV precision")
     l=_integer(layers,MAX_LAYERS,"Layer count")
     h=_integer(kv_heads,MAX_HEADS,"KV heads")
     d=_integer(head_dim,MAX_HEAD_DIM,"Head dimension",minimum=2)
@@ -95,14 +97,46 @@ def freeze_contract(*, checkpoint_sha256, profile, layers, kv_heads, head_dim,
     return c
 
 
-def _contract(raw):
-    c=_load_meta(raw)
-    # Recompute from supported inputs, compare exact canonical bytes.
-    fresh=freeze_contract(checkpoint_sha256=c["checkpoint_sha256_declared"],profile=c["profile"],
+CONTRACT_FIELDS = frozenset(("schema","model_family","model_semantics",
+    "checkpoint_sha256_declared","profile","layers","kv_heads","head_dim",
+    "max_context","recent_tokens","recent_precision","retained_budget_bytes",
+    "workspace_budget_bytes","logit_atol","greedy_parity_required",
+    "field_acceptance","authority","production_promoted"))
+
+
+def _canonical_contract(declaration):
+    # The caller's arbitrary keys/values are never serialized. Check the
+    # complete known scalar schema, derived fields/types, then let freeze
+    # validate every dynamic bound before serializing the rebuilt object.
+    _require(type(declaration) is dict and len(declaration)==len(CONTRACT_FIELDS),
+             "Exact contract declaration required")
+    c=dict(declaration)
+    _require(all(type(k) is str and len(k)<=64 for k in c)
+             and set(c)==CONTRACT_FIELDS,"Unknown or oversized contract key")
+    _require(type(c["profile"]) is str and c["profile"] in PROFILES,
+             "Unsupported optional KV precision")
+    profile=c["profile"]
+    fixed={"schema":SCHEMA,"model_family":FIXTURE,"model_semantics":SEMANTICS,
+           "recent_precision":"FP16" if profile in ("Q8","Q4") else profile,
+           "logit_atol":TOLERANCE[profile],"greedy_parity_required":True,
+           "field_acceptance":"HELD_FIELD","authority":"NONE","production_promoted":False}
+    _require(all(type(c[k]) is type(v) and c[k]==v for k,v in fixed.items()),
+             "Derived contract field or type mismatch")
+    _require(type(c["checkpoint_sha256_declared"]) is str
+             and len(c["checkpoint_sha256_declared"])==64,
+             "Bounded checkpoint digest declaration required")
+    fresh=freeze_contract(checkpoint_sha256=c["checkpoint_sha256_declared"],profile=profile,
                           layers=c["layers"],kv_heads=c["kv_heads"],head_dim=c["head_dim"],
                           max_context=c["max_context"],recent_tokens=c["recent_tokens"],
                           retained_budget_bytes=c["retained_budget_bytes"],
                           workspace_budget_bytes=c["workspace_budget_bytes"])
+    _require(all(type(c[k]) is type(v) and c[k]==v for k,v in fresh.items()),
+             "Contract drift")
+    return fresh
+
+
+def _contract(raw):
+    fresh=_canonical_contract(_load_meta(raw))
     _require(_json(fresh)==raw,"Contract drift")
     return fresh
 
@@ -223,14 +257,9 @@ def state_sha256(state):
 
 
 def begin(contract,expected_contract_sha256):
-    _require(type(contract) is dict,"Expected plain contract declaration")
-    snapshot=dict(contract)
-    _require(len(snapshot)==18 and all(type(v) in (str,int,float,bool) and
-             (type(v) is not str or len(v)<=128) for v in snapshot.values()),
-             "Bounded scalar contract declaration required")
-    raw=_json(snapshot)
+    canonical=_canonical_contract(contract)
+    raw=_json(canonical)
     _require(_sha(expected_contract_sha256)==_hash(raw),"Contract digest mismatch")
-    _contract(raw)
     return KVFixtureState(raw,())
 
 
