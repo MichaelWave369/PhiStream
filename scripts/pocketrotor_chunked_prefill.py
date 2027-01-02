@@ -89,12 +89,72 @@ def field_plan(*, checkpoint_sha256, runtime_source_sha256, reference_sha256,
     return plan
 
 
+class FixtureContinuation:
+    """Candidate-local bounded continuation facade, not a security sandbox.
+
+    The underlying original SINGLE engine is not returned. The supported
+    API exposes only bounded step, position, and separately budgeted KV
+    snapshot copies. No reset/generate entry point or automatic reapproval.
+    """
+    __slots__ = ("__engine", "__position", "__end", "__invalidated")
+
+    def __init__(self, engine, prompt_tokens, continuation_tokens):
+        _integer(prompt_tokens,MAX_FIXTURE_PROMPT,"Fixture prompt length")
+        _integer(continuation_tokens,CONTINUATION,"Fixture suffix cap",minimum=0)
+        _require(engine.position==prompt_tokens,"Fixture engine position mismatch")
+        self.__engine = engine
+        self.__position = prompt_tokens
+        self.__end = prompt_tokens + continuation_tokens
+        self.__invalidated = False
+
+    @property
+    def position(self):
+        return self.__position
+
+    @property
+    def remaining(self):
+        return self.__end - self.__position
+
+    def step(self, token):
+        if self.__invalidated:
+            raise RuntimeError("Fixture continuation invalidated")
+        if self.__position >= self.__end:
+            raise ValueError("Approved fixture continuation cap exhausted")
+        if self.__engine.position != self.__position:
+            self.__invalidated = True
+            raise RuntimeError("Fixture continuation state changed")
+        try:
+            result = self.__engine.step(token)  # exact original SINGLE implementation
+            if self.__engine.position != self.__position+1:
+                raise RuntimeError("Fixture continuation position mismatch")
+            self.__position += 1
+            return result
+        except BaseException:
+            self.__invalidated = True
+            raise
+
+    def kv_snapshot(self, *, max_copy_bytes):
+        """Explicit separately bounded fixture inspection, fresh copies only."""
+        _integer(max_copy_bytes, MAX_POLICY_BYTES, "KV inspection copy budget")
+        if self.__invalidated:
+            raise RuntimeError("Fixture continuation invalidated")
+        keys, values = self.__engine.keys,self.__engine.values
+        _require(self.__engine.position == self.__position and len(keys)==len(values) and
+                 all(len(row)==self.__position for row in keys+values),
+                 "Fixture continuation KV shape changed")
+        required = sum(x.numel()*x.element_size() for row in keys+values for x in row)
+        if required > max_copy_bytes:
+            raise MemoryError("KV inspection copy budget exceeded")
+        return (tuple(tuple(x.clone() for x in row) for row in keys),
+                tuple(tuple(x.clone() for x in row) for row in values))
+
+
 def approved_chunked_fixture(checkpoint, prompt, *, chunk_size,
                               workspace_budget_bytes, continuation_tokens=0,
                               approve_fixture=False, device="cpu",
                               capacity_mib=16,reserve_mib=1,max_tensor_mib=1,
                               head_rows=128):
-    """Return original StreamingLlama populated KV + full prompt logits.
+    """Return bounded continuation facade + full prompt logits.
 
     Explicit opt-in, original tiny declared synthetic CPU fixture bounds.
     No API for executing the field plan, no automatic fallback.
@@ -193,9 +253,12 @@ def approved_chunked_fixture(checkpoint, prompt, *, chunk_size,
                      "Nonfinite or incomplete fixture KV")
         engine.position=n
         engine._sync()
-    return engine,logits,{"schema":RECEIPT,"status":"UNVERIFIED_TINY_CPU_SEGMENTED_FIXTURE",
+    return FixtureContinuation(engine,n,continuation_tokens),logits,{"schema":RECEIPT,"status":"UNVERIFIED_TINY_CPU_SEGMENTED_FIXTURE",
                          "model_source":"caller-declared-synthetic-tiny-layout",
                          "prompt_tokens":n,"chunk_size":chunk_size,
+                         "continuation_tokens_authorized":continuation_tokens,
+                         "continuation_context_cap":context,
+                         "continuation_scope":"bounded-tiny-fixture-api",
                          "absolute_positions_preserved":True,
                          "max_attention_score_elements_observed":max_scores,
                          "workspace":estimate,"memory_policy":memory,
