@@ -1,5 +1,5 @@
 import unittest
-from scripts.pocketrotor_chunked_prefill import workspace_estimate,field_plan,approved_chunked_fixture
+from scripts.pocketrotor_chunked_prefill import workspace_estimate,field_plan,approved_chunked_fixture,FixtureContinuation
 
 
 def layout():
@@ -35,6 +35,28 @@ class SegmentedPlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):workspace_estimate(**layout(),prompt_tokens=n,chunk_size=c)
         bad=layout();bad["heads"]=3
         with self.assertRaises(ValueError):workspace_estimate(**bad,prompt_tokens=17,chunk_size=4)
+    def test_continuation_cap_api_guard(self):
+        class FakeEngine:
+            position=3
+            def __init__(self): self.calls=[]
+            def step(self,token): self.calls.append(token);self.position+=1;return token
+        for k in (0,1,3):
+            engine=FakeEngine();facade=FixtureContinuation(engine,3,k)
+            for token in range(k):self.assertEqual(facade.step(token),token)
+            with self.assertRaisesRegex(ValueError,"continuation cap"):facade.step(99)
+            self.assertEqual(len(engine.calls),k)
+            self.assertEqual(facade.remaining,0)
+            self.assertEqual(facade.position,3+k)
+    def test_continuation_internal_failure_invalidates(self):
+        class FailedEngine:
+            position=3
+            calls=0
+            def step(self,token): self.calls+=1;self.position+=1;raise ValueError("fixture failure")
+        e=FailedEngine();f=FixtureContinuation(e,3,2)
+        with self.assertRaisesRegex(ValueError,"fixture failure"):f.step(1)
+        with self.assertRaisesRegex(RuntimeError,"invalidated"):f.step(2)
+        self.assertEqual(e.calls,1)
+        with self.assertRaises(ValueError):FixtureContinuation(e,3,32)
     def test_refuse_before_any_runtime_import(self):
         with self.assertRaises(PermissionError):
             approved_chunked_fixture(None,[1],chunk_size=1,workspace_budget_bytes=1)
