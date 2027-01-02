@@ -210,6 +210,56 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(result["resources"][0]["status"],"REFUSED")
         self.assertEqual(result["resources"][1]["status"],"UNKNOWN")
 
+    def test_snapshot_growth_mid_validation_remains_bounded(self):
+        from unittest.mock import patch
+        args=setup()
+        raw=args[3]["resources"]
+        original=b._dict
+        visits=[]
+        def grow_after_first_row(value,fields):
+            if fields == b.RESOURCE_FIELDS:
+                visits.append(1)
+                if len(visits)==1:
+                    raw.extend([raw[0]]*10000)
+            return original(value,fields)
+        with patch.object(b,"_dict",side_effect=grow_after_first_row):
+            self.decide(args,"HELD","INVALID_SNAPSHOT")
+        self.assertEqual(len(visits),2)
+        args=setup()
+        raw=args[3]["resources"]
+        visits=[]
+        def replace_same_length(value,fields):
+            if fields == b.RESOURCE_FIELDS:
+                visits.append(1)
+                if len(visits)==1:
+                    raw[1]=dict(raw[1])
+            return original(value,fields)
+        with patch.object(b,"_dict",side_effect=replace_same_length):
+            self.decide(args,"HELD","INVALID_SNAPSHOT")
+        self.assertEqual(len(visits),2)
+
+    def test_dict_growth_and_same_length_drift_remain_bounded(self):
+        from unittest.mock import patch
+        for mode in ("growth","replacement"):
+            args=setup()
+            raw=args[0]
+            original=b._bounded_items
+            reads=[]
+            def mutate_after_capture(value,count):
+                captured=original(value,count)
+                if value is raw:
+                    reads.append(len(captured))
+                    if len(reads)==1:
+                        if mode=="growth":
+                            raw.update({str(i):i for i in range(10000)})
+                        else:
+                            raw["estimated_bytes"]=dict(raw["estimated_bytes"])
+                self.assertLessEqual(len(captured),count+1)
+                return captured
+            with patch.object(b,"_bounded_items",side_effect=mutate_after_capture):
+                self.decide(args,"HELD","INVALID_FIXTURE_CONTRACT")
+            self.assertEqual(len(reads),1 if mode=="growth" else 2)
+
     def test_no_untrusted_serialization(self):
         # Malformed giant inputs fail before the hash path calls json.dumps.
         from unittest.mock import patch
