@@ -28,16 +28,32 @@ prompt tokens and bounded chunk size. It reuses StreamingLlama and
 existing split-half RoPE and RMS, processing each layer in chunks with
 absolute token positions. For each segment it appends K/V as per-position
 owned tensors, attends only to past including causal segment mask, and
-keeps a rectangular score tensor. Returned original StreamingLlama has
-unchanged step() for continuation. The fixture returns every prompt logit
+keeps a rectangular score tensor. The original StreamingLlama stays
+private behind a candidate-local facade that checks the exact approved
+suffix count BEFORE dispatching unchanged step(). Zero/exhausted suffix
+refuses before weight or KV changes; failed continuation invalidates.
+No raw engine, reset or generate method returned. Read-only position and
+explicitly separately budgeted KV snapshot copies are available for
+fixture inspection (not a Python security sandbox). The fixture returns every prompt logit
 row for independent test comparison. No implicit fallback. No claim that
 an arbitrary tiny file's provenance is authenticated; it is the caller's
 declared fixture, with field execution excluded.
 
 Tests exercise chunk 1 and N, non-divisible chunks and 30-token fixture
 above previous batched cap (no cap change). Compare every prompt logit,
-greedy ID, KV position and continuation to SINGLE and separately held
+greedy ID, KV position and every suffix logit/greedy/KV to SINGLE and separately held
 complete synthetic dense reference, fixed 1e-5 atol and rtol; verify
 causal prefix invariance, tied/BF16, source file untouched and rejection
 before engine creation. CPU fixture evidence only; no measured timing,
 long-context field claim, or decoder promotion.
+
+## Independent review repair 1
+
+Initial candidate ce0901ec63a847afdd82ef096588f2a91582d390 had green
+hosted CI 53234006401 but independent review held it: returning an
+unrestricted StreamingLlama allowed suffix growth past the approved
+continuation/context estimate. Repair introduces the bounded facade,
+refusal before reads/state changes at zero/exact approved suffix,
+separately budgeted non-aliasing KV inspections, and exact greedy plus
+KV/logit parity throughout the suffix. Original failure remains part of
+the review record; new exact-head independent review and CI required.
