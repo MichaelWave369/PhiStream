@@ -4,6 +4,7 @@ No execution, clocks, resource queries, external imports or authority grants.
 """
 import hashlib
 import json
+from itertools import islice
 
 SCHEMA = "phistream.elastic-bridge.mock.v1"
 CLASS = "SYNTHETIC_FIXTURE"
@@ -39,11 +40,44 @@ def _require(ok, reason):
         raise ValueError(reason)
 
 
+def _bounded_items(value, count):
+    # Never iterate cursor beyond the schema bound, even if the caller mutates
+    # the original container while this snapshot is being taken.
+    try:
+        return tuple(islice(value.items(), count + 1))
+    except (RuntimeError, KeyError) as exc:
+        raise ValueError("object shape drift") from exc
+
+
 def _dict(value, fields):
-    _require(type(value) is dict and len(value) == len(fields), "object fields")
-    _require(all(type(k) is str and len(k) <= 64 and k in fields for k in value),
-             "object fields")
-    return dict(value)
+    count = len(fields)
+    _require(type(value) is dict and len(value) == count, "object fields")
+    items = _bounded_items(value, count)
+    _require(len(items) == count and all(
+        type(k) is str and len(k) <= 64 and k in fields for k, _ in items),
+        "object fields")
+    _require(len(value) == count, "object shape drift")
+    checked = _bounded_items(value, count)
+    _require(len(checked) == count and len(value) == count and all(
+        type(k2) is str and k1 == k2 and v1 is v2
+        for (k1, v1), (k2, v2) in zip(items, checked)), "object shape drift")
+    # Copy only the verified fixed-size tuple, never the caller dictionary.
+    return dict(items)
+
+
+def _list_snapshot(value, cap):
+    _require(type(value) is list and len(value) <= cap, "resource list bound")
+    expected = len(value)
+    _require(expected <= cap, "resource list drift")
+    result = tuple(value[:cap + 1])
+    _require(len(result) == expected and len(value) == expected, "resource list drift")
+    return result
+
+
+def _same_rows(raw, expected, cap):
+    current = _list_snapshot(raw, cap)
+    _require(len(current) == len(expected) and all(a is b for a, b in zip(current, expected)),
+             "resource list drift")
 
 
 def _int(value, low, high):
@@ -173,14 +207,15 @@ def request_sha256(raw):
 def _snapshot(raw):
     d = _check(raw, SNAP_FIELDS, "snapshot")
     dev = _choice(d["device"], DEVICES)
-    _require(type(d["resources"]) is list and len(d["resources"]) <= 6, "resource list bound")
+    captured = _list_snapshot(d["resources"], 6)
     rows = []
-    for item in d["resources"]:
+    for item in captured:
         r = _dict(item, RESOURCE_FIELDS)
         rows.append({"kind": _choice(r["kind"], FLOORS),
                      "resource_sha256": _digest(r["resource_sha256"]),
                      **{k: None if r[k] is None else _int(r[k], 0, CAP)
                         for k in ("total_bytes", "free_bytes")}})
+    _same_rows(d["resources"], captured, 6)
     return {**_header("snapshot"), "snapshot_id_sha256": _digest(d["snapshot_id_sha256"]),
             "node_sha256": _digest(d["node_sha256"]),
             "epoch_sha256": _digest(d["epoch_sha256"]), "device": dev,
