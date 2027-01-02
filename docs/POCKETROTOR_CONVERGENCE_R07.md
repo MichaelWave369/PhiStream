@@ -70,3 +70,18 @@ sizes; max absolute logit error 0.04899999871850014 was within 0.2 but
 greedy changed 1->0, QUALITY_REGRESSION_HELD. State SHA
 df2b4921499594d599c6fcd82a7aa6b7807968748818ec992cbce5dcb3edadea.
 Neither candidate qualifies as model-quality evidence or field admission.
+
+## Independent review repair 1
+
+Initial head 93f1383fd079c54df3debcc8982ea26701f096c9 passed hosted
+CI 53236407438, but independent review correctly held malformed begin
+input: a 5,000-character unknown key was serialized to 5,555 bytes
+before rejection, exceeding the 4,096 metadata bound. Repair validates
+exact plain dict type and 18 fields before copying, bounded known keys,
+strict fixed derived schema/types, and all dynamic scalar ranges via
+canonical freeze before serialization and digest. The caller declaration
+is never serialized; only the rebuilt canonical object is. Regression
+traps serializer invocation for enormous keys, oversized integers,
+wrong fixed scalar types, excessive profile/digest and oversized dict.
+Previously accepted numerical cases and Q4 negative metrics unchanged.
+Fresh exact-head review and hosted CI required.
