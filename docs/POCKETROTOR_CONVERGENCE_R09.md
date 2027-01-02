@@ -18,7 +18,8 @@ authenticity or independent evidence.
 
 Freeze a fresh externally supplied experiment nonce digest, exact engine
 revision and executable/artifact SHA-256 per arm, model family and
-checkpoint revision, weight SHA-256 or null (UNKNOWN), quantization,
+checkpoint revision, weight SHA-256 or null (UNKNOWN), explicit versioned weight format and
+quantization scheme, cache-preparation recipe SHA-256 or null,
 tokenizer/template/prompt/reference digests, digest of common semantic
 settings, hardware identity digest, context/input/output token bounds,
 thinking mode and device. The common semantic settings digest should
@@ -26,7 +27,8 @@ include the sampler, seed, threading, offload and other controls; each
 future backend's independent implementation settings and mappings require
 review. No private data is required for the mock. The contract does not
 establish byte equivalence merely from identical model names or quality.
-Non-equivalent byte hashes, unknown weights, unequal quantization or any
+Non-equivalent byte hashes, unknown weights, different/unknown formats,
+different/unknown quantization or cache-preparation identities, or any
 other mismatching common configuration bar paired score. Configuration
 differences are retained even when receipts also fail. Same reported file
 hash does not establish actual use or authenticity.
@@ -41,12 +43,25 @@ engine per slot, exact planned order and slot identity. Logical cold
 and warm are separately frozen plans (not physical OS/NVMe cache claims);
 a warm plan's per-slot fresh engine has a same specified unscored cache
 preparation procedure before its request. A physical cache state is not
-inferred. UNKNOWN cache state forbids paired score.
+inferred. UNKNOWN cache state forbids paired score. Each arm freezes its
+cache-preparation recipe SHA-256; warm_logical refuses missing recipes.
+For cold_logical a null recipe remains UNKNOWN and prevents scoring,
+not an assertion of physical cold state. Both arms must declare the
+same recipe digest. The receipt explicitly binds its recipe and format
+as well as the full engine and plan hashes. The v2 schema rejects v1
+receipts. Weight formats are bounded (safetensors, gguf,
+pytorch-state-dict, mock-format, UNKNOWN); quantization schemes are a
+bounded explicit enum (fp32, fp16, bf16, int8, int4, q8_0, q4_0, q4_k_m,
+mock-fp16, mock-q4, UNKNOWN or null). Unrecognized strings refuse;
+UNKNOWN or null never qualify, even if both arms match. This is metadata
+only, not a format loader or a proof of actual preparation.
 
 Timing scope is fixed: preparation/setup is separate, request dispatch
 to final response is wall time; TTFT includes request overhead and
 prefill; decode is the interval for generated tokens after the first.
-Keep setup duration, prefill, TTFT, post-first decode duration and token
+Setup duration is optional/UNKNOWN if absent and explicitly excluded
+from the request-only wall score. Keep setup duration, prefill, TTFT,
+post-first decode duration and token
 count separately recorded as integer nanoseconds/counts. A future
 adapter must establish consistent synchronization, timestamp definitions,
 actual token and response boundaries and equivalence across engines;
@@ -124,4 +139,8 @@ Tests exercise balanced schedules, warmups, ordering, exact plan/engine
 bindings, comparable positive/tie/negative arithmetic, nearest-rank
 percentiles, post-first decode math, failed/unavailable/cancelled/missing
 slots, unknown metrics, unequal weights/config, stale/altered/malformed
-receipts and bounded metadata. No real runtime or physical acceptance.
+receipts and bounded metadata. The initial independent review held v1 due
+to absent explicit format and warm-preparation identity; v2 adds both,
+refuses unknown quantization even when both labels are equal, and tests
+stale/mismatched recipes. The original head and review remain on the PR.
+No real runtime or physical acceptance.
