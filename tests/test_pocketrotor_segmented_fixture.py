@@ -23,6 +23,13 @@ class SegmentedFixtureTests(unittest.TestCase):
                     approve_fixture=True)
         params.update(kwargs)
         return approved_chunked_fixture(ckpt or self.ckpt,list(ids),**params)
+    def check_kv(self,candidate,serial):
+        keys, values=candidate.kv_snapshot(max_copy_bytes=1024**2)
+        self.assertEqual(len(keys),len(serial.keys));self.assertEqual(len(values),len(serial.values))
+        for actual,expected in [(keys,serial.keys),(values,serial.values)]:
+            for row_a,row_b in zip(actual,expected):
+                self.assertEqual(len(row_a),len(row_b))
+                for x,y in zip(row_a,row_b):torch.testing.assert_close(x,y,atol=1e-5,rtol=1e-5)
     def test_all_prompt_logits_greedy_and_kv_suffix_match(self):
         before=(self.path/"model.safetensors").read_bytes()
         for ids,chunk in (([1],1),([1,7,5,3,2],1),([1,7,5,3,2],5),
@@ -35,10 +42,7 @@ class SegmentedFixtureTests(unittest.TestCase):
                 torch.testing.assert_close(logits,s,atol=1e-5,rtol=1e-5)
                 torch.testing.assert_close(logits,oracle,atol=1e-5,rtol=1e-5)
                 self.assertEqual(logits.argmax(-1).tolist(),oracle.argmax(-1).tolist())
-                for a,b in zip(candidate.keys,serial.keys):
-                    for x,y in zip(a,b):torch.testing.assert_close(x,y,atol=1e-5,rtol=1e-5)
-                for a,b in zip(candidate.values,serial.values):
-                    for x,y in zip(a,b):torch.testing.assert_close(x,y,atol=1e-5,rtol=1e-5)
+                self.check_kv(candidate,serial)
                 self.assertEqual(candidate.position,len(ids))
                 self.assertLessEqual(r["max_attention_score_elements_observed"],
                                      2*min(chunk,len(ids))*len(ids))
@@ -53,15 +57,41 @@ class SegmentedFixtureTests(unittest.TestCase):
                     ca=candidate.step(token);sa=serial.step(token)
                     torch.testing.assert_close(ca,sa,atol=1e-5,rtol=1e-5)
                     torch.testing.assert_close(ca,ref,atol=1e-5,rtol=1e-5)
+                    self.assertEqual(int(ca.argmax()),int(sa.argmax()))
+                    self.assertEqual(int(ca.argmax()),int(ref.argmax()))
+                    self.check_kv(candidate,serial)
                     token=int(ref.argmax())
+                self.assertEqual(candidate.remaining,0)
+                old_position=candidate.position
+                with patch.object(StreamingLlama,"_weight",side_effect=AssertionError("no weight read")), \
+                     patch.object(StreamingLlama,"_rows",side_effect=AssertionError("no embedding read")):
+                    with self.assertRaisesRegex(ValueError,"continuation cap"):
+                        candidate.step(token)
+                self.assertEqual(candidate.position,old_position)
+                self.check_kv(candidate,serial)
         self.assertEqual(MAX_BATCH_PREFILL_TOKENS,24)
         self.assertEqual((self.path/"model.safetensors").read_bytes(),before)
     def test_future_tokens_not_visible_across_or_within_segment(self):
         a,log_a,_=self.execute([1,2,3,4,5],3)
         b,log_b,_=self.execute([1,2,9,13,5],3)
         torch.testing.assert_close(log_a[:2],log_b[:2],atol=1e-5,rtol=1e-5)
-        for aa,bb in zip(a.keys,b.keys):
+        ka,_=a.kv_snapshot(max_copy_bytes=1024**2)
+        kb,_=b.kv_snapshot(max_copy_bytes=1024**2)
+        for aa,bb in zip(ka,kb):
             for i in (0,1):torch.testing.assert_close(aa[i],bb[i],atol=1e-6,rtol=1e-6)
+    def test_zero_continuation_and_snapshot_budget_no_alias(self):
+        candidate,_,r=self.execute([1,2,3],2,continuation_tokens=0)
+        self.assertEqual(r["continuation_context_cap"],3)
+        self.assertEqual(candidate.remaining,0)
+        with patch.object(StreamingLlama,"_weight",side_effect=AssertionError("no reads")), \
+             patch.object(StreamingLlama,"_rows",side_effect=AssertionError("no reads")):
+            with self.assertRaisesRegex(ValueError,"continuation cap"):candidate.step(4)
+        self.assertEqual(candidate.position,3)
+        with self.assertRaises(MemoryError):candidate.kv_snapshot(max_copy_bytes=1)
+        old,_=candidate.kv_snapshot(max_copy_bytes=1024**2)
+        old[0][0].fill_(999.)
+        current,_=candidate.kv_snapshot(max_copy_bytes=1024**2)
+        self.assertFalse(torch.equal(old[0][0],current[0][0]))
     def test_tied_bfloat16_fixture(self):
         with tempfile.TemporaryDirectory() as folder:
             cfg,w=local_llama(Path(folder),dtype="BF16",tied=True)
