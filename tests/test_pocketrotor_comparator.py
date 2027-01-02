@@ -10,7 +10,8 @@ def declaration(name):
     return {"revision": "v0.1.28" if name == "sparecore" else "mock-rev-" + name,
             "artifact_sha256": str(c.ENGINES.index(name) + 1) * 64,
             "model_family": "mock-dense", "checkpoint_revision": "mock-checkpoint",
-            "weight_sha256": "a" * 64, "quantization": "mock-fp16",
+            "weight_sha256": "a" * 64, "weight_format": "mock-format",
+            "quantization": "mock-fp16", "cache_preparation_sha256": "7" * 64,
             "tokenizer_sha256": "b" * 64, "template_sha256": "c" * 64,
             "prompt_sha256": "d" * 64, "reference_sha256": "e" * 64,
             "settings_sha256": "f" * 64, "hardware_sha256": "0" * 64,
@@ -100,7 +101,9 @@ class ComparatorTest(unittest.TestCase):
 
     def test_weights_and_config_mismatch_separate(self):
         for key,value in (("weight_sha256",None),("weight_sha256","1"*64),
-                          ("quantization","mock-q4"),("hardware_sha256","2"*64),
+                          ("quantization","mock-q4"),("weight_format", "gguf"),
+                          ("weight_format", "UNKNOWN"),("cache_preparation_sha256",None),
+                          ("cache_preparation_sha256","8"*64),("hardware_sha256","2"*64),
                           ("thinking","on"),("settings_sha256","3"*64),
                           ("tokenizer_sha256","4"*64),("template_sha256","5"*64),
                           ("prompt_sha256","6"*64),("device","cuda")):
@@ -128,7 +131,9 @@ class ComparatorTest(unittest.TestCase):
         with self.assertRaises(ValueError): c.evaluate(other,r)
         for field,value in (("authority","READY"),("classification","MEASURED"),
                             ("engine_sha256","1"*64),("cache_status","warm_logical"),
-                            ("fresh_engine",False),("slot",True),("status","PASS")):
+                            ("fresh_engine",False),("slot",True),("status","PASS"),
+                            ("weight_format","gguf"),("cache_preparation_sha256","8"*64),
+                            ("cache_preparation_sha256",None),("schema","phistream.pocketrotor.comparator.v1")):
             bad=copy.deepcopy(r)
             bad[0][field]=value
             with self.assertRaises(ValueError): c.evaluate(p,bad)
@@ -161,6 +166,11 @@ class ComparatorTest(unittest.TestCase):
         result=c.evaluate(p,bad)["comparisons"]["ollama"]["arms"][p["slots"][i]["engine"]]
         self.assertEqual(result["ttft_ns"]["known_count"],3)
         self.assertIsNone(result["ttft_ns"]["p50"])
+        optional=copy.deepcopy(r)
+        optional[i]["metrics"]["setup_ns"]=None
+        result=c.evaluate(p,optional)["comparisons"]["ollama"]
+        self.assertIsNotNone(result["mock_score"])
+        self.assertEqual(result["arms"][p["slots"][i]["engine"]]["setup_ns"]["status"],"UNKNOWN")
 
     def test_invalid_schema_and_bounds(self):
         for kwargs in ({"pairs":3},{"pairs":21},{"pairs":5},{"warmups":3},{"seed":-1},
@@ -178,6 +188,46 @@ class ComparatorTest(unittest.TestCase):
         p=build()
         p["x"*100000]=10**100
         with self.assertRaises(ValueError): c.plan_sha256(p)
+
+    def test_explicit_warm_recipe_and_unknown_format(self):
+        entries={n:declaration(n) for n in c.ENGINES[:3]}
+        entries["ollama"]["cache_preparation_sha256"]=None
+        with self.assertRaises(ValueError): build(cache="warm_logical",entries=entries)
+        entries["ollama"]["cache_preparation_sha256"]="8"*64
+        p=build(cache="warm_logical",entries=entries)
+        result=c.evaluate(p,records(p))["comparisons"]["ollama"]
+        self.assertEqual(result["cache_preparation_identity"],"NON_EQUIVALENT")
+        self.assertIsNone(result["mock_score"])
+        entries["ollama"]["cache_preparation_sha256"]="7"*64
+        p=build(cache="warm_logical",entries=entries)
+        self.assertEqual(c.evaluate(p,records(p))["comparisons"]["ollama"]["disposition"],
+                         "MOCK_COMPARABLE")
+        entries["phistream"]["weight_format"]="UNKNOWN"
+        entries["ollama"]["weight_format"]="UNKNOWN"
+        p=build(entries=entries)
+        result=c.evaluate(p,records(p))["comparisons"]["ollama"]
+        self.assertEqual(result["weight_format_identity"],"UNKNOWN")
+        self.assertIsNone(result["mock_score"])
+        entries["phistream"]["weight_format"]="unrecognized"
+        with self.assertRaises(ValueError): build(entries=entries)
+        for unknown in (None,"UNKNOWN"):
+            entries={n:declaration(n) for n in c.ENGINES[:3]}
+            entries["phistream"]["quantization"]=unknown
+            entries["ollama"]["quantization"]=unknown
+            p=build(entries=entries)
+            result=c.evaluate(p,records(p))["comparisons"]["ollama"]
+            self.assertEqual(result["quantization_identity"],"UNKNOWN")
+            self.assertIsNone(result["mock_score"])
+        entries={n:declaration(n) for n in c.ENGINES[:3]}
+        entries["phistream"]["quantization"]="unrecognized"
+        with self.assertRaises(ValueError): build(entries=entries)
+        entries={n:declaration(n) for n in c.ENGINES[:3]}
+        entries["phistream"]["cache_preparation_sha256"]=None
+        entries["ollama"]["cache_preparation_sha256"]=None
+        p=build(entries=entries)
+        result=c.evaluate(p,records(p))["comparisons"]["ollama"]
+        self.assertEqual(result["cache_preparation_identity"],"UNKNOWN")
+        self.assertIsNone(result["mock_score"])
 
     def test_input_snapshot_no_alias_and_optional_third_party(self):
         entries={n:declaration(n) for n in c.ENGINES[:3]}
