@@ -4,7 +4,7 @@ import json
 import random
 from fractions import Fraction
 
-SCHEMA = "phistream.pocketrotor.comparator.v1"
+SCHEMA = "phistream.pocketrotor.comparator.v2"
 CLASS = "SYNTHETIC_MOCK_ONLY"
 ENGINES = ("phistream", "ollama", "llama.cpp", "sparecore")
 # A receipt can't claim measured hardware results through this schema.
@@ -12,7 +12,11 @@ MAX_NS = 3_600_000_000_000
 MAX_COUNTER = 1 << 60
 MAX_TOKENS = 4096
 IDENTITY = ("revision", "artifact_sha256")
-COMMON = ("model_family", "checkpoint_revision", "weight_sha256", "quantization",
+WEIGHT_FORMATS = ("safetensors", "gguf", "pytorch-state-dict", "mock-format", "UNKNOWN")
+QUANTIZATIONS = ("fp32", "fp16", "bf16", "int8", "int4", "q8_0", "q4_0",
+                 "q4_k_m", "mock-fp16", "mock-q4", "UNKNOWN")
+COMMON = ("model_family", "checkpoint_revision", "weight_sha256", "weight_format",
+          "quantization", "cache_preparation_sha256",
           "tokenizer_sha256", "template_sha256", "prompt_sha256",
           "reference_sha256", "settings_sha256", "hardware_sha256",
           "context_tokens", "input_tokens", "output_tokens", "thinking", "device")
@@ -69,7 +73,9 @@ def _hash(value):
 def _engine(name, raw):
     data = _dict(raw, IDENTITY + COMMON)
     out = {k: _label(data[k]) for k in ("revision", "model_family",
-                                        "checkpoint_revision", "quantization")}
+                                        "checkpoint_revision")}
+    out["quantization"] = (None if data["quantization"] is None else
+                           _choice(data["quantization"], QUANTIZATIONS))
     if name == "sparecore":
         _require(out["revision"] == "v0.1.28", "SpareCore external candidate pin")
     for k in ("artifact_sha256", "tokenizer_sha256", "template_sha256",
@@ -77,6 +83,8 @@ def _engine(name, raw):
               "hardware_sha256"):
         out[k] = _digest(data[k])
     out["weight_sha256"] = _digest(data["weight_sha256"], optional=True)
+    out["weight_format"] = _choice(data["weight_format"], WEIGHT_FORMATS)
+    out["cache_preparation_sha256"] = _digest(data["cache_preparation_sha256"], optional=True)
     out["context_tokens"] = _int(data["context_tokens"], 1, MAX_TOKENS)
     out["input_tokens"] = _int(data["input_tokens"], 1, MAX_TOKENS)
     out["output_tokens"] = _int(data["output_tokens"], 1, 256)
@@ -105,6 +113,9 @@ def freeze_plan(*, nonce_sha256, seed, pairs, warmups, cache_status, engines, th
     _require(all(type(k) is str and len(k) <= 16 and k in ENGINES for k in engines)
              and all(k in engines for k in ENGINES[:3]), "engine set")
     declarations = {k: _engine(k, engines[k]) for k in ENGINES if k in engines}
+    if cache_status == "warm_logical":
+        _require(all(e["cache_preparation_sha256"] is not None for e in declarations.values()),
+                 "warm preparation recipe required")
     limits = _thresholds(thresholds)
     slots = []
     for comparison in ENGINES[1:]:
@@ -186,7 +197,8 @@ def _quality(raw, total):
 
 def _receipt(raw, plan, canonical_sha, seen):
     d = _dict(raw, ("schema", "classification", "authority", "plan_sha256", "slot",
-                    "engine_sha256", "cache_status", "fresh_engine", "status",
+                    "engine_sha256", "cache_status", "weight_format", "cache_preparation_sha256",
+                    "fresh_engine", "status",
                     "metrics", "quality"))
     for k, v in (("schema", SCHEMA), ("classification", CLASS), ("authority", "NONE")):
         _require(type(d[k]) is str and d[k] == v, "mock receipt class")
@@ -195,6 +207,10 @@ def _receipt(raw, plan, canonical_sha, seen):
     _require(index not in seen, "duplicate receipt")
     engine = plan["engines"][plan["slots"][index]["engine"]]
     _require(_digest(d["engine_sha256"]) == _hash(engine), "engine drift")
+    _require(_choice(d["weight_format"], WEIGHT_FORMATS) == engine["weight_format"],
+             "weight format drift")
+    _require(_digest(d["cache_preparation_sha256"], optional=True) ==
+             engine["cache_preparation_sha256"], "cache preparation drift")
     _require(_choice(d["cache_status"], ("cold_logical", "warm_logical", "UNKNOWN"))
              == plan["cache_status"], "cache status mismatch")
     _require(type(d["fresh_engine"]) is bool and d["fresh_engine"], "fresh engine contract")
@@ -214,7 +230,10 @@ def make_mock_receipt(plan, slot, *, status, metrics, quality):
     result = {"schema": SCHEMA, "classification": CLASS, "authority": "NONE",
               "plan_sha256": _hash(p), "slot": index, "engine_sha256":
               _hash(p["engines"][p["slots"][index]["engine"]]),
-              "cache_status": p["cache_status"], "fresh_engine": True,
+              "cache_status": p["cache_status"],
+              "weight_format": p["engines"][p["slots"][index]["engine"]]["weight_format"],
+              "cache_preparation_sha256": p["engines"][p["slots"][index]["engine"]]
+                  ["cache_preparation_sha256"], "fresh_engine": True,
               "status": status, "metrics": metrics, "quality": quality}
     _, checked = _receipt(result, p, _hash(p), {})
     result.update(checked)
@@ -267,7 +286,25 @@ def _equal_config(a, b):
         weights = "DECLARED_BYTE_IDENTICAL"
     else:
         weights = "NON_EQUIVALENT"
-    return differences, weights
+    if "UNKNOWN" in (a["weight_format"], b["weight_format"]):
+        formats = "UNKNOWN"
+    elif a["weight_format"] == b["weight_format"]:
+        formats = "DECLARED_MATCH"
+    else:
+        formats = "NON_EQUIVALENT"
+    if a["cache_preparation_sha256"] is None or b["cache_preparation_sha256"] is None:
+        preparation = "UNKNOWN"
+    elif a["cache_preparation_sha256"] == b["cache_preparation_sha256"]:
+        preparation = "DECLARED_MATCH"
+    else:
+        preparation = "NON_EQUIVALENT"
+    if any(x is None or x == "UNKNOWN" for x in (a["quantization"], b["quantization"])):
+        quantization = "UNKNOWN"
+    elif a["quantization"] == b["quantization"]:
+        quantization = "DECLARED_MATCH"
+    else:
+        quantization = "NON_EQUIVALENT"
+    return differences, weights, formats, preparation, quantization
 
 
 def evaluate(plan, receipts):
@@ -289,7 +326,7 @@ def evaluate(plan, receipts):
         if comparison not in p["engines"]:
             continue
         a, b = p["engines"]["phistream"], p["engines"][comparison]
-        differences, weights = _equal_config(a, b)
+        differences, weights, formats, preparation, quantization = _equal_config(a, b)
         rows = [r for r in records if r["comparison"] == comparison]
         trial = [r for r in rows if r["stage"] == "trial"]
         arms = {name: _summary([r for r in trial if r["engine"] == name])
@@ -299,6 +336,8 @@ def evaluate(plan, receipts):
                                    p["engines"][r["engine"]]["output_tokens"]
                                    and r["quality"]["task_correct"] is True for r in rows)
         comparable = (not differences and weights == "DECLARED_BYTE_IDENTICAL"
+                      and formats == "DECLARED_MATCH" and preparation == "DECLARED_MATCH"
+                      and quantization == "DECLARED_MATCH"
                       and p["cache_status"] != "UNKNOWN")
         timing_known = all(r["metrics"][k] is not None for r in trial
                            for k in ("wall_ns", "ttft_ns", "prefill_ns", "decode_ns",
@@ -327,6 +366,9 @@ def evaluate(plan, receipts):
                          gain * 10000 >= p["thresholds"]["median_gain_bps"] and
                          faster * 10000 >= p["thresholds"]["faster_fraction_bps"]}
         summaries[comparison] = {"config_differences": differences, "weight_identity": weights,
+                                 "weight_format_identity": formats,
+                                 "cache_preparation_identity": preparation,
+                                 "quantization_identity": quantization,
                                  "disposition": disposition, "arms": arms, "mock_score": score}
     return {"schema": SCHEMA, "classification": CLASS, "authority": "NONE",
             "field_status": "HELD_FIELD", "plan_sha256": sha, "records": records,
