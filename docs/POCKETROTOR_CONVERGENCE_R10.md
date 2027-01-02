@@ -44,7 +44,13 @@ c819ffc546e3207c60ded1832fe067627a33bf97:
 Every envelope carries schema phistream.elastic-bridge.mock.v1,
 classification SYNTHETIC_FIXTURE, authority NONE, and an exact kind.
 Unknown version, field, malformed type, oversize scalar or resource
-list fails closed before unbounded serialization. Integral bytes only
+list fails closed before unbounded serialization. Bounded container
+snapshots capture at most schema-count-plus-one dict items or seven raw
+resource entries; only fixed-size verified canonical copies are used.
+Observed structural/reference drift refuses before hashing. This is not
+continuous writer exclusion or a concurrent admission/reservation service;
+a transient unobserved ABA mutation cannot be detected by a pure
+snapshot. External immutable custody remains a separate requirement. Integral bytes only
 (no float, bool or implicit MiB rounding); content hashes bind canonical
 bounded declarations, not authenticity, actual placement or approval.
 
@@ -143,4 +149,10 @@ contradiction dominance, missing counters, duplicate/alias identity,
 staleness/future/time scope, exact consent bindings and denial,
 timeout/cancellation, invalid types/versions and bounded hashing.
 Every decision asserted disconnected, non-authoritative and without
-production, execution, lease or fallback permission.
+production, execution, lease or fallback permission. The first independent
+review found that appending 1000 entries after the original list length
+check resulted in HELD but hashed/emitted 1002 rows. Repair1 preserves
+that negative in the PR history, snapshots the list within a fixed cap,
+rejects observed growth and same-length reference replacement, and bounds
+dictionary snapshots/rechecks. Deterministic mutation injections exercise
+those refusals; no actual concurrent admission or resource work.
