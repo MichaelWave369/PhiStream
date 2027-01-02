@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from threading import Lock
 
 from scripts.pocketrotor_routed_parity import _integer, _require, _sha
 
@@ -95,8 +96,9 @@ class FixtureContinuation:
     The underlying original SINGLE engine is not returned. The supported
     API exposes only bounded step, position, and separately budgeted KV
     snapshot copies. No reset/generate entry point or automatic reapproval.
+    Every API state read or mutation has a nonblocking exclusive guard.
     """
-    __slots__ = ("__engine", "__position", "__end", "__invalidated")
+    __slots__ = ("__engine", "__position", "__end", "__invalidated", "__lock")
 
     def __init__(self, engine, prompt_tokens, continuation_tokens):
         _integer(prompt_tokens,MAX_FIXTURE_PROMPT,"Fixture prompt length")
@@ -106,47 +108,68 @@ class FixtureContinuation:
         self.__position = prompt_tokens
         self.__end = prompt_tokens + continuation_tokens
         self.__invalidated = False
+        self.__lock = Lock()
+
+    def __acquire(self):
+        if not self.__lock.acquire(blocking=False):
+            raise RuntimeError("Fixture continuation BUSY")
 
     @property
     def position(self):
-        return self.__position
+        self.__acquire()
+        try:
+            return self.__position
+        finally:
+            self.__lock.release()
 
     @property
     def remaining(self):
-        return self.__end - self.__position
+        self.__acquire()
+        try:
+            return self.__end - self.__position
+        finally:
+            self.__lock.release()
 
     def step(self, token):
-        if self.__invalidated:
-            raise RuntimeError("Fixture continuation invalidated")
-        if self.__position >= self.__end:
-            raise ValueError("Approved fixture continuation cap exhausted")
-        if self.__engine.position != self.__position:
-            self.__invalidated = True
-            raise RuntimeError("Fixture continuation state changed")
+        self.__acquire()
         try:
-            result = self.__engine.step(token)  # exact original SINGLE implementation
-            if self.__engine.position != self.__position+1:
-                raise RuntimeError("Fixture continuation position mismatch")
-            self.__position += 1
-            return result
-        except BaseException:
-            self.__invalidated = True
-            raise
+            if self.__invalidated:
+                raise RuntimeError("Fixture continuation invalidated")
+            if self.__position >= self.__end:
+                raise ValueError("Approved fixture continuation cap exhausted")
+            if self.__engine.position != self.__position:
+                self.__invalidated = True
+                raise RuntimeError("Fixture continuation state changed")
+            try:
+                result = self.__engine.step(token)  # exact original SINGLE implementation
+                if self.__engine.position != self.__position+1:
+                    raise RuntimeError("Fixture continuation position mismatch")
+                self.__position += 1
+                return result
+            except BaseException:
+                self.__invalidated = True
+                raise
+        finally:
+            self.__lock.release()
 
     def kv_snapshot(self, *, max_copy_bytes):
         """Explicit separately bounded fixture inspection, fresh copies only."""
-        _integer(max_copy_bytes, MAX_POLICY_BYTES, "KV inspection copy budget")
-        if self.__invalidated:
-            raise RuntimeError("Fixture continuation invalidated")
-        keys, values = self.__engine.keys,self.__engine.values
-        _require(self.__engine.position == self.__position and len(keys)==len(values) and
-                 all(len(row)==self.__position for row in keys+values),
-                 "Fixture continuation KV shape changed")
-        required = sum(x.numel()*x.element_size() for row in keys+values for x in row)
-        if required > max_copy_bytes:
-            raise MemoryError("KV inspection copy budget exceeded")
-        return (tuple(tuple(x.clone() for x in row) for row in keys),
-                tuple(tuple(x.clone() for x in row) for row in values))
+        self.__acquire()
+        try:
+            _integer(max_copy_bytes, MAX_POLICY_BYTES, "KV inspection copy budget")
+            if self.__invalidated:
+                raise RuntimeError("Fixture continuation invalidated")
+            keys, values = self.__engine.keys,self.__engine.values
+            _require(self.__engine.position == self.__position and len(keys)==len(values) and
+                     all(len(row)==self.__position for row in keys+values),
+                     "Fixture continuation KV shape changed")
+            required = sum(x.numel()*x.element_size() for row in keys+values for x in row)
+            if required > max_copy_bytes:
+                raise MemoryError("KV inspection copy budget exceeded")
+            return (tuple(tuple(x.clone() for x in row) for row in keys),
+                    tuple(tuple(x.clone() for x in row) for row in values))
+        finally:
+            self.__lock.release()
 
 
 def approved_chunked_fixture(checkpoint, prompt, *, chunk_size,
